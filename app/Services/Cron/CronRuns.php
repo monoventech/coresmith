@@ -100,7 +100,7 @@ final class CronRuns
             return;
         }
 
-        $parsed = self::parse($connection->execute(self::command(), sudo: true, timeout: self::SECONDS)->throw()->output);
+        $parsed = self::parse($connection->execute(self::command(), sudo: true, timeout: self::SECONDS, record: false)->throw()->output);
 
         $server = $connection->server();
         $now = $parsed['clock']['now'] ?? now()->getTimestamp();

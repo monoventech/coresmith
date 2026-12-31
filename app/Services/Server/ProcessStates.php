@@ -40,7 +40,7 @@ final class ProcessStates
             return;
         }
 
-        $output = $connection->execute('LC_ALL=C systemctl show --property=' . self::PROPERTIES . ' ' . $units . ' 2>/dev/null || true', timeout: self::SECONDS)->output;
+        $output = $connection->execute('LC_ALL=C systemctl show --property=' . self::PROPERTIES . ' ' . $units . ' 2>/dev/null || true', timeout: self::SECONDS, record: false)->output;
         $readings = self::parse($output);
 
         if ($readings !== []) {

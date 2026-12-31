@@ -28,7 +28,7 @@ final class OomKillReader
         $command = '{ ' . AppUnits::listed() . ' && ' . $journal . AppUnits::journalMatches() . ' 2>/dev/null; '
             . AppUnits::servicesListed() . ' && ' . $journal . AppUnits::serviceEvents() . " 2>/dev/null; } | grep -iE 'OOM killer|oom-kill' || true";
 
-        return $this->parse($connection->execute($command, sudo: true, timeout: $timeout)->output);
+        return $this->parse($connection->execute($command, sudo: true, timeout: $timeout, record: false)->output);
     }
 
     /**

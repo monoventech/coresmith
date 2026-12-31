@@ -107,16 +107,16 @@ final readonly class PostgresHistory extends HistoryEngine
 
     public function look(SSHConnection $connection): HistoryReading
     {
-        return HistoryReading::from($this->run($connection, PostgresHistoryScripts::LOOK, [PostgresHistoryScripts::WORK, (string) self::PIECES_AT_ONCE, PostgresHistoryScripts::UNIT], self::LOOK_SECONDS)->throw()->output);
+        return HistoryReading::from($this->run($connection, PostgresHistoryScripts::LOOK, [PostgresHistoryScripts::WORK, (string) self::PIECES_AT_ONCE, PostgresHistoryScripts::UNIT], self::LOOK_SECONDS, record: false)->throw()->output);
     }
 
     public function ship(SSHConnection $connection, array $addresses): array
     {
-        $home = trim($connection->execute('echo ~postgres', sudo: true)->throw()->output);
-        $file = trim($connection->execute('mktemp', sudo: true)->throw()->output);
-        $connection->uploadContent($this->uploads("{$home}/coresmith-log", $addresses), $file);
+        $home = trim($connection->execute('echo ~postgres', sudo: true, record: false)->throw()->output);
+        $file = trim($connection->execute('mktemp', sudo: true, record: false)->throw()->output);
+        $connection->uploadContent($this->uploads("{$home}/coresmith-log", $addresses), $file, record: false);
 
-        return $this->sent($connection, $addresses, $this->run($connection, PostgresHistoryScripts::SHIP, [$file], self::SHIP_SECONDS)->output);
+        return $this->sent($connection, $addresses, $this->run($connection, PostgresHistoryScripts::SHIP, [$file], self::SHIP_SECONDS, record: false)->output);
     }
 
     public function hold(SSHConnection $connection): void
