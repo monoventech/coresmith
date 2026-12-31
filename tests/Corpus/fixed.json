@@ -1,15 +1,15 @@
 [
     {
-        "name": "laravel-13",
+        "name": "laravel-12",
         "url": "https://github.com/laravel/laravel.git",
-        "branch": "13.x",
+        "branch": "12.x",
         "expect": {
             "verdict": "ready",
             "type": "php",
             "framework": "laravel",
             "web_directory": "/public"
         },
-        "why": "The Laravel skeleton: no locks, SQLite, Vite."
+        "why": "The Laravel skeleton: no locks, SQLite, Vite. On 12.x while 13.x builds with a Vite+ that no longer matches its pinned Vite."
     },
     {
         "name": "laravel-vue-starter",
