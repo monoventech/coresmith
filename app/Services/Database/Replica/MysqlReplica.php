@@ -180,12 +180,12 @@ final class MysqlReplica extends ReplicaEngine
 
     public function look(SSHConnection $connection): ReplicaReading
     {
-        return ReplicaReading::from($this->run($connection, MysqlReplicaScripts::LOOK, self::LOOK_SECONDS)->throw()->output);
+        return ReplicaReading::from($this->unrecorded($connection, MysqlReplicaScripts::LOOK)->throw()->output);
     }
 
     public function lookAtReplica(SSHConnection $connection, int $major): CopyReading
     {
-        return CopyReading::from($this->run($connection, MysqlReplicaScripts::LOOK_AT_REPLICA, self::LOOK_SECONDS)->throw()->output);
+        return CopyReading::from($this->unrecorded($connection, MysqlReplicaScripts::LOOK_AT_REPLICA)->throw()->output);
     }
 
     public function stop(SSHConnection $connection, int $major): string
@@ -351,6 +351,11 @@ final class MysqlReplica extends ReplicaEngine
     private function run(SSHConnection $connection, string $script, int $seconds, string ...$arguments): SSHResult
     {
         return $connection->execute($this->command($connection->server(), $script, $arguments), sudo: true, timeout: $seconds);
+    }
+
+    private function unrecorded(SSHConnection $connection, string $script, string ...$arguments): SSHResult
+    {
+        return $connection->execute($this->command($connection->server(), $script, $arguments), sudo: true, timeout: self::LOOK_SECONDS, record: false);
     }
 
     /**

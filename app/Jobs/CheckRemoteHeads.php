@@ -152,12 +152,12 @@ final class CheckRemoteHeads implements ShouldBeUnique, ShouldQueue
 
         try {
             $outcome = $this->keyStep(function () use ($connection, $keys, $application, $key): void {
-                $connection->execute($keys->prepareDirectory($application), sudo: true, timeout: self::KEY_SECONDS)->throw();
-                $connection->execute($keys->reserveFile($application, $key), sudo: true, timeout: self::KEY_SECONDS)->throw();
-                $connection->uploadContent((string) $application->deploy_key_private, $key, timeout: self::KEY_SECONDS);
+                $connection->execute($keys->prepareDirectory($application), sudo: true, timeout: self::KEY_SECONDS, record: false)->throw();
+                $connection->execute($keys->reserveFile($application, $key), sudo: true, timeout: self::KEY_SECONDS, record: false)->throw();
+                $connection->uploadContent((string) $application->deploy_key_private, $key, timeout: self::KEY_SECONDS, record: false);
             }) ?? $this->lsRemote($connection, $lsRemote, $application, $command);
         } finally {
-            $removal = $this->keyStep(fn() => $connection->execute($keys->removeCommand($application, $key), sudo: true, timeout: self::KEY_SECONDS)->throw());
+            $removal = $this->keyStep(fn() => $connection->execute($keys->removeCommand($application, $key), sudo: true, timeout: self::KEY_SECONDS, record: false)->throw());
         }
 
         return $removal ?? $outcome;

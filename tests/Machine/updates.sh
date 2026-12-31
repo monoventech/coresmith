@@ -58,7 +58,7 @@ diagnose() {
     done
 
     printf '\n--- laravel.log ---\n'
-    tail -n 100 "$SHARED/storage/logs/laravel.log" 2>/dev/null || true
+    tail -n 100 "$SHARED"/storage/logs/laravel*.log 2>/dev/null || true
 }
 
 on_exit() {

@@ -244,8 +244,8 @@ abstract readonly class HistoryEngine
      * @param  list<string>  $arguments
      * @param  list<string>  $under
      */
-    protected function run(SSHConnection $connection, string $script, array $arguments, int $seconds, array $under = []): SSHResult
+    protected function run(SSHConnection $connection, string $script, array $arguments, int $seconds, array $under = [], bool $record = true): SSHResult
     {
-        return $connection->execute(implode(' ', array_map(escapeshellarg(...), [...$under, 'bash', '-c', $script, 'history', ...$arguments])), sudo: true, timeout: $seconds);
+        return $connection->execute(implode(' ', array_map(escapeshellarg(...), [...$under, 'bash', '-c', $script, 'history', ...$arguments])), sudo: true, timeout: $seconds, record: $record);
     }
 }

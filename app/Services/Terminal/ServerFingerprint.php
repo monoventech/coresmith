@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Services\Caddy\CaddyApiClient;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\ReleasePaths;
+use App\Services\Git\DeployKeyManager;
 use App\Services\Server\FirewallManagerFactory;
 use App\Services\SSH\SSHConnection;
 use Throwable;
@@ -38,7 +39,7 @@ final class ServerFingerprint
             "for f in /etc/systemd/system/coresmith-*; do [ -f \"\$f\" ] && printf '{$mark} units:%s=%s\\n' \"\$f\" \"\$(sha256sum < \"\$f\" | cut -c1-16)\"; done 2>/dev/null",
             'for f in ' . CrontabBuilder::DIRECTORY . "/coresmith-*; do [ -f \"\$f\" ] && printf '{$mark} jobs:%s=%s\\n' \"\$f\" \"\$(sha256sum < \"\$f\" | cut -c1-16)\"; done 2>/dev/null",
             'for d in ' . ReleasePaths::ROOT . "/*/; do printf '{$mark} folders:%s=%s\\n' \"\${d%/}\" \"\$({ stat -c '%n %U %G %a' \"\$d\" \"\${d}releases\" \"\${d}shared\" 2>/dev/null; [ -e \"\${d}current\" ] && echo \"\${d}current\"; } | {$hash})\"; done 2>/dev/null",
-            "find /etc/coresmith -type f 2>/dev/null | sort | while IFS= read -r f; do printf '{$mark} settings:%s=%s\\n' \"\$f\" \"\$(sha256sum < \"\$f\" | cut -c1-16)\"; done",
+            'find /etc/coresmith -path ' . escapeshellarg(DeployKeyManager::KEY_DIR) . " -prune -o -type f -print 2>/dev/null | sort | while IFS= read -r f; do printf '{$mark} settings:%s=%s\\n' \"\$f\" \"\$(sha256sum < \"\$f\" | cut -c1-16)\"; done",
             "printf '{$mark} web=%s\\n' \"\$({$web} 2>/dev/null | {$hash})\"",
             "printf '{$mark} firewall=%s\\n' \"\$({$firewall} 2>/dev/null | {$hash})\"",
             "printf '{$mark} running=%s\\n' \"\$(systemctl is-active caddy 2>/dev/null)\"",

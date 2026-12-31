@@ -128,10 +128,13 @@ final class PoolServer
         [ "$(PGPASSFILE="$pass" PGCONNECT_TIMEOUT=10 psql -XAt -h 127.0.0.1 -p "$1" -U "$2" -d "$3" -c 'SELECT 1' 2>&1)" = 1 ]
         BASH;
 
-    private const LOOK = <<<'BASH'
-        if outdated; then systemctl restart "$unit"; fi
+    private const READY = <<<'BASH'
         if pg_isready -q -h 127.0.0.1 -p "$1" -t 5; then say up; else say stopped; fi
         BASH;
+
+    private const LOOK = "if outdated; then say outdated; fi\n" . self::READY;
+
+    private const RESTART = "systemctl restart \"\$unit\"\n" . self::READY;
 
     private const NUMBERS = "runuser -u postgres -- psql -h /run/coresmith-pooler -p %d -U pgbouncer -d pgbouncer -XAt -c 'SHOW POOLS'";
 
@@ -163,6 +166,10 @@ final class PoolServer
     public function runs(SSHConnection $connection): ?bool
     {
         $output = $connection->execute($this->script(self::LOOK, (string) DatabasePool::PORT), sudo: true, timeout: self::LOOK_SECONDS, record: false)->output;
+
+        if (str_contains($output, self::SAYS . ' outdated')) {
+            $output = $this->run($connection, self::RESTART, self::LOOK_SECONDS, (string) DatabasePool::PORT)->output;
+        }
 
         return match (true) {
             str_contains($output, self::SAYS . ' up') => true,

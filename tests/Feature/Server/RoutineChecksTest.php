@@ -17,14 +17,17 @@ use App\Models\Service;
 use App\Models\Team;
 use App\Services\Database\EngineWatch;
 use App\Services\Database\MysqlOracle;
+use App\Services\Database\Pool\PoolServer;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Server\MetricsCollector;
 use App\Services\Server\ProcessStates;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Terminal\ServerFingerprint;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Spatie\Activitylog\Models\Activity;
+use Symfony\Component\Process\Process;
 use Tests\Support\FakeSSHTransport;
 
 beforeEach(function () {
@@ -123,7 +126,7 @@ test('a check that has to change the server still records the change, and only t
     ]);
 });
 
-test("an app's branch is checked without a record, while its poll key going on and coming off is still recorded", function () {
+test("an app's branch check leaves nothing in the activity log, poll key and all", function () {
     $server = routineChecksServer();
     $application = Application::factory()->for($server->team)->for($server)->create([
         'slug' => 'my-app',
@@ -137,7 +140,46 @@ test("an app's branch is checked without a record, while its poll key going on a
 
     app()->call([new CheckRemoteHeads($server, [$application->id]), 'handle']);
 
-    expect(implode("\n", $transport->commands()))->toContain('git ls-remote')
-        ->and(implode("\n", routineChecksRecorded()))->not->toContain('git ls-remote')
-        ->and(routineChecksRecorded())->toContain("sftp put '/etc/coresmith/deploy-keys/my-app.poll'", "rm -f '/etc/coresmith/deploy-keys/my-app.poll'");
+    expect(implode("\n", $transport->commands()))->toContain('git ls-remote')->toContain("rm -f '/etc/coresmith/deploy-keys/my-app.poll'")
+        ->and($transport->uploads())->toHaveKey('/etc/coresmith/deploy-keys/my-app.poll')
+        ->and(routineChecksRecorded())->toBe([]);
+});
+
+test("the terminal's change check leaves out the deploy keys, which branch checks write and remove without a record", function () {
+    $root = sys_get_temp_dir() . '/coresmith-fingerprint-' . getmypid();
+    @mkdir($root . '/deploy-keys', 0700, true);
+    @mkdir($root . '/env', 0700, true);
+    file_put_contents($root . '/deploy-keys/my-app.poll', 'key');
+    file_put_contents($root . '/deploy-keys/known_hosts', 'github.com ssh-ed25519 AAAA');
+    file_put_contents($root . '/env/shop.env', 'APP_ENV=production');
+    $settings = collect(explode("\n", app(ServerFingerprint::class)->script(routineChecksServer())))->first(fn(string $line): bool => str_contains($line, 'settings:'));
+
+    $process = Process::fromShellCommandline(str_replace(['/etc/coresmith/deploy-keys', '/etc/coresmith'], [$root . '/deploy-keys', $root], (string) $settings));
+    $process->run();
+    array_map(unlink(...), [$root . '/deploy-keys/my-app.poll', $root . '/deploy-keys/known_hosts', $root . '/env/shop.env']);
+    array_map(rmdir(...), [$root . '/deploy-keys', $root . '/env', $root]);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and(array_keys(ServerFingerprint::parse($process->getOutput())))->toBe(["settings:{$root}/env/shop.env"]);
+});
+
+test('a file uploaded during a routine check leaves nothing in the activity log, whoever Coresmith signs in as', function (string $user) {
+    $server = Server::factory()->for(Team::factory())->active()->create(['name' => 'forge-01', 'host_key_fingerprint' => null, 'ssh_user' => $user]);
+    $transport = (new FakeSSHTransport)->respondTo('mktemp', "/tmp/coresmith-upload.AbCdEfGhIj\n");
+
+    (new SSHConnection($server, $transport))->connect()->uploadContent("pieces\n", '/var/coresmith/history/send.conf', record: false);
+
+    expect(array_values($transport->uploads()))->toBe(["pieces\n"])
+        ->and(routineChecksRecorded())->toBe([]);
+})->with(['root' => 'root', 'another user' => 'coresmith']);
+
+test('a pool whose program was replaced is restarted in a command the audit log keeps, while the look before it is not kept', function () {
+    $transport = (new FakeSSHTransport)->respondToSequence('pg_isready', [["coresmith-pool: outdated\ncoresmith-pool: up\n", 0], ["coresmith-pool: up\n", 0]]);
+
+    $runs = app(PoolServer::class)->runs((new SSHConnection(routineChecksServer(), $transport))->connect());
+
+    expect($runs)->toBeTrue()
+        ->and(array_values(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'pg_isready'))))->toHaveCount(2)
+        ->and(routineChecksRecorded())->toHaveCount(1)
+        ->and(routineChecksRecorded()[0])->toContain('systemctl restart "$unit"')->not->toContain('say outdated');
 });

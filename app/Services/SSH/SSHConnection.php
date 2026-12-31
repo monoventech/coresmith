@@ -89,16 +89,19 @@ final class SSHConnection
         return $this->run($this->prepare($command, $sudo), $timeout, input: $input, record: $record);
     }
 
-    public function uploadContent(#[\SensitiveParameter] string $content, string $remotePath, int $timeout = SSHTransport::COMMAND_SECONDS): void
+    public function uploadContent(#[\SensitiveParameter] string $content, string $remotePath, int $timeout = SSHTransport::COMMAND_SECONDS, bool $record = true): void
     {
         if ($this->server->ssh_user === 'root') {
             $this->guarded(fn() => $this->connect()->transport->uploadContent($content, $remotePath));
-            $this->record('sftp put ' . escapeshellarg($remotePath), '', 0);
+
+            if ($record) {
+                $this->record('sftp put ' . escapeshellarg($remotePath), '', 0);
+            }
 
             return;
         }
 
-        $staged = trim($this->execute('mktemp ' . self::STAGING_TEMPLATE, timeout: $timeout)->throw()->output);
+        $staged = trim($this->execute('mktemp ' . self::STAGING_TEMPLATE, timeout: $timeout, record: $record)->throw()->output);
 
         if (preg_match(self::STAGED_PATTERN, $staged) !== 1) {
             throw new RuntimeException("Could not stage the upload for [{$remotePath}] on {$this->server->name}.");
@@ -110,9 +113,9 @@ final class SSHConnection
             $source = escapeshellarg($staged);
             $target = escapeshellarg($remotePath);
 
-            $this->execute("if [ -e {$target} ]; then cat {$source} > {$target}; else install -m 644 {$source} {$target}; fi", sudo: true, timeout: $timeout)->throw();
+            $this->execute("if [ -e {$target} ]; then cat {$source} > {$target}; else install -m 644 {$source} {$target}; fi", sudo: true, timeout: $timeout, record: $record)->throw();
         } finally {
-            $this->execute('rm -f ' . escapeshellarg($staged), timeout: $timeout);
+            $this->execute('rm -f ' . escapeshellarg($staged), timeout: $timeout, record: $record);
         }
     }
 

@@ -26,6 +26,7 @@ use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
 require_once __DIR__ . '/ReplicaHelpers.php';
@@ -138,6 +139,21 @@ test('the card offers a replica for either engine, and says that MariaDB restart
         ->where('replica.restarts', $restarts)
         ->where('replica.places', [['id' => $other->id, 'name' => 'db-02', 'reason' => null]]));
 })->with([['ubuntu', 'MySQL', false], ['debian', 'MariaDB', true]]);
+
+test("a MySQL replica's checks each minute, of the live server and of the copy, leave nothing in the audit log", function () {
+    Queue::fake();
+    [$server, $other] = mysqlReplicaServers();
+    $replica = mysqlReplicaOf($server, $other, ['state' => DatabaseReplica::COPYING, 'copied_at' => null, 'current_until' => null, 'bytes' => 1000]);
+    $live = (new FakeSSHTransport)->respondTo('@@live', "@@live 1 800\n");
+    $there = (new FakeSSHTransport)->respondTo('@@copying', "@@copying\n@@copied 420 1000\n@@down\n");
+    replicaReach(['db-01' => $live, 'db-02' => $there]);
+
+    app()->call([new KeepReplica($replica), 'handle']);
+
+    expect(replicaSaid($live, '@@live'))->toBeTrue()
+        ->and(replicaSaid($there, '@@copying'))->toBeTrue()
+        ->and(Activity::query()->where('description', SSHConnection::COMMAND_ACTIVITY)->get()->map(fn(Activity $activity): string => (string) $activity->properties['command'])->all())->toBe([]);
+});
 
 test('the copy shows how far it is, and then follows', function () {
     Queue::fake();
