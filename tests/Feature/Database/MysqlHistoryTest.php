@@ -25,6 +25,7 @@ use App\Services\Database\History\LogStep;
 use App\Services\Database\History\MysqlHistory;
 use App\Services\Database\History\MysqlHistoryScripts;
 use App\Services\Panel\ActivityFeed;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
@@ -34,6 +35,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
 const MYSQL_HISTORY_LINE = '01kc0000000000000000000000';
@@ -193,6 +195,19 @@ test('it refuses what it cannot keep, and says what to do', function (string $os
     'tables kept in another folder' => ['debian', "@@log ON ROW\n@@elsewhere\n", "MariaDB on db-01 keeps some of its data in other folders, and Coresmith can't copy those yet."],
     'a table a copy cannot hold' => ['ubuntu', "@@log ON ROW\n@@table blog.sessions MEMORY\n", "blog.sessions uses MEMORY, and MySQL can't copy that kind of table while it runs. Change it to InnoDB (ALTER TABLE blog.sessions ENGINE=InnoDB). Then try again."],
 ]);
+
+test("each minute's look at MySQL's log and what it sends leave nothing in the audit log", function () {
+    $history = mysqlHistoryOn($this->server);
+    mysqlHistoryCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:50:00');
+    $end = mysqlHistoryPiece(12, 8, 0, 2_891_136);
+    $this->ssh->respondTo('curl --fail-early', "@@sent {$end}\n")
+        ->respondToSequence('@@engine', [[mysqlHistoryLook([$end => [2_891_136, now()->getTimestamp()]])], [mysqlHistoryLook()]]);
+
+    app(DatabaseHistories::class)->keep(app(SSHConnectionManager::class)->for($this->server), $history);
+
+    expect(implode("\n", $this->ssh->commands()))->toContain('@@engine')->toContain('curl --fail-early')
+        ->and(Activity::query()->where('description', SSHConnection::COMMAND_ACTIVITY)->get()->map(fn(Activity $activity): string => (string) $activity->properties['command'])->all())->toBe([]);
+});
 
 test('each minute sends the new part of the log, and only its end moves the newest moment on', function () {
     $history = mysqlHistoryOn($this->server);

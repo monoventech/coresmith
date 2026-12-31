@@ -53,3 +53,12 @@ test('activity is pruned every day', function () {
     expect($event)->not->toBeNull()
         ->and($event->expression)->toBe('30 3 * * *');
 });
+
+test('failed jobs are pruned every day after a week, the time Horizon keeps them for', function () {
+    $event = collect(app(Schedule::class)->events())->first(fn($event) => $event->description === 'coresmith:prune-failed-jobs');
+
+    expect($event)->not->toBeNull()
+        ->and($event->expression)->toBe('35 3 * * *')
+        ->and($event->command)->toContain('queue:prune-failed --hours=168')
+        ->and(config('horizon.trim.failed'))->toBe(168 * 60);
+});
