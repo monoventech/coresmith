@@ -85,6 +85,8 @@ final class ApplyPhpLimits implements ShouldQueue
 
             if ($application->power_state === PowerState::Active && $application->current_release !== null) {
                 $processes->refresh($connection, $application);
+            } elseif ($application->power_state === PowerState::Sleeping && $application->current_release !== null) {
+                $processes->rest($connection, $application);
             }
         } catch (Throwable $e) {
             activity()->performedOn($application)->withProperties(['error' => CronSyncFailure::reason($e, $application)])->log(self::FAILED);

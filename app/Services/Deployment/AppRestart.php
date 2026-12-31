@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Deployment;
 
+use App\Enums\PowerState;
 use App\Exceptions\ProcessDidNotStart;
 use App\Exceptions\SettingsTurnedDown;
 use App\Exceptions\SSHCommandFailedException;
@@ -215,6 +216,14 @@ final readonly class AppRestart
 
     private function halt(SSHConnection $connection, Application $application): void
     {
+        $current = $application->fresh() ?? $application;
+
+        if ($current->power_state === PowerState::Sleeping) {
+            rescue(fn() => $this->processes->rest($connection, $current));
+
+            return;
+        }
+
         foreach ($this->processes->unitNames($application) as $unit) {
             $connection->execute('systemctl stop ' . escapeshellarg($unit), sudo: true);
         }

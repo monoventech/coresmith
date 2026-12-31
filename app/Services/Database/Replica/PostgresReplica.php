@@ -129,12 +129,12 @@ final class PostgresReplica extends ReplicaEngine
 
     public function look(SSHConnection $connection): ReplicaReading
     {
-        return ReplicaReading::from($this->run($connection, PostgresReplicaScripts::LOOK, self::LOOK_SECONDS)->throw()->output);
+        return ReplicaReading::from($this->unrecorded($connection, PostgresReplicaScripts::LOOK)->throw()->output);
     }
 
     public function lookAtReplica(SSHConnection $connection, int $major): CopyReading
     {
-        return CopyReading::from($this->run($connection, PostgresReplicaScripts::LOOK_AT_REPLICA, self::LOOK_SECONDS, (string) $major)->throw()->output);
+        return CopyReading::from($this->unrecorded($connection, PostgresReplicaScripts::LOOK_AT_REPLICA, (string) $major)->throw()->output);
     }
 
     public function stop(SSHConnection $connection, int $major): string
@@ -228,6 +228,11 @@ final class PostgresReplica extends ReplicaEngine
     private function run(SSHConnection $connection, string $script, int $seconds, string ...$arguments): SSHResult
     {
         return $connection->execute($this->command($connection->server(), $script, $arguments), sudo: true, timeout: $seconds);
+    }
+
+    private function unrecorded(SSHConnection $connection, string $script, string ...$arguments): SSHResult
+    {
+        return $connection->execute($this->command($connection->server(), $script, $arguments), sudo: true, timeout: self::LOOK_SECONDS, record: false);
     }
 
     /**

@@ -185,6 +185,8 @@ final class RollbackApplication implements ShouldQueue
                 if ($ssr !== null) {
                     $ssrServer->confirm($connection, $this->application, $ssr);
                 }
+            } elseif ($this->application->power_state === PowerState::Sleeping) {
+                $processes->rest($connection, $this->application);
             }
 
             $this->settle(ApplicationStatus::Active);

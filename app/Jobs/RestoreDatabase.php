@@ -73,7 +73,7 @@ final class RestoreDatabase implements ShouldQueue
         $extension = $this->database->backupExtension();
         $working = "{$folder}/.restore-{$this->stamp}.{$extension}";
         $source = $this->progress()->source();
-        $pause = AppPause::of($this->database->server_id, $this->stop);
+        $pause = AppPause::of($this->database->server_id, $this->stop, [(string) $this->database->getKey()]);
 
         try {
             $this->progress()->step('backing_up');
@@ -146,6 +146,7 @@ final class RestoreDatabase implements ShouldQueue
                 BackupDatabase::dispatch($this->database->fresh() ?? $this->database, now()->format('YmdHis'), $offsite->covers($this->database));
             }
         } finally {
+            $pause->release();
             rescue(fn() => $connections->for($server)->execute('rm -f ' . escapeshellarg($working), sudo: true), report: false);
             $connections->disconnect($server);
             $lock->release();

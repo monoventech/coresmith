@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.8.93 (2026-12-31)
+
+### Added
+- feat: a visit to a sleeping app waits while it starts and gets the app's own answer (#483)
+
+### Fixed
+- fix: the work Coresmith repeats every few minutes no longer fills its database (#486)
+- fix: on Rocky Linux and AlmaLinux, deploys and app restarts no longer leave temporary files in /tmp (#484)
+
+### Changed
+- test: the corpus deploys the Laravel skeleton from 12.x while 13.x can't build (#487)
+- chore: update spomky-labs/cbor-php to 3.5.2 for its decode advisory (#485)
+
 ## v0.8.92 (2026-12-29)
 
 ### Fixed

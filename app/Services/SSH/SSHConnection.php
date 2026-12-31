@@ -74,9 +74,9 @@ final class SSHConnection
         return $this;
     }
 
-    public function execute(string $command, bool $sudo = false, int $timeout = SSHTransport::COMMAND_SECONDS): SSHResult
+    public function execute(string $command, bool $sudo = false, int $timeout = SSHTransport::COMMAND_SECONDS, bool $record = true): SSHResult
     {
-        return $this->run($this->prepare($command, $sudo), $timeout);
+        return $this->run($this->prepare($command, $sudo), $timeout, record: $record);
     }
 
     public function stream(string $command, callable $onOutput, bool $sudo = false, int $timeout = SSHTransport::COMMAND_SECONDS): SSHResult
@@ -84,21 +84,24 @@ final class SSHConnection
         return $this->run($this->prepare($command, $sudo), $timeout, $onOutput);
     }
 
-    public function executeWithInput(string $command, #[\SensitiveParameter] string $input, int $timeout = SSHTransport::COMMAND_SECONDS, bool $sudo = false): SSHResult
+    public function executeWithInput(string $command, #[\SensitiveParameter] string $input, int $timeout = SSHTransport::COMMAND_SECONDS, bool $sudo = false, bool $record = true): SSHResult
     {
-        return $this->run($this->prepare($command, $sudo), $timeout, input: $input);
+        return $this->run($this->prepare($command, $sudo), $timeout, input: $input, record: $record);
     }
 
-    public function uploadContent(#[\SensitiveParameter] string $content, string $remotePath, int $timeout = SSHTransport::COMMAND_SECONDS): void
+    public function uploadContent(#[\SensitiveParameter] string $content, string $remotePath, int $timeout = SSHTransport::COMMAND_SECONDS, bool $record = true): void
     {
         if ($this->server->ssh_user === 'root') {
             $this->guarded(fn() => $this->connect()->transport->uploadContent($content, $remotePath));
-            $this->record('sftp put ' . escapeshellarg($remotePath), '', 0);
+
+            if ($record) {
+                $this->record('sftp put ' . escapeshellarg($remotePath), '', 0);
+            }
 
             return;
         }
 
-        $staged = trim($this->execute('mktemp ' . self::STAGING_TEMPLATE, timeout: $timeout)->throw()->output);
+        $staged = trim($this->execute('mktemp ' . self::STAGING_TEMPLATE, timeout: $timeout, record: $record)->throw()->output);
 
         if (preg_match(self::STAGED_PATTERN, $staged) !== 1) {
             throw new RuntimeException("Could not stage the upload for [{$remotePath}] on {$this->server->name}.");
@@ -110,9 +113,9 @@ final class SSHConnection
             $source = escapeshellarg($staged);
             $target = escapeshellarg($remotePath);
 
-            $this->execute("if [ -e {$target} ]; then cat {$source} > {$target}; else install -m 644 {$source} {$target}; fi", sudo: true, timeout: $timeout)->throw();
+            $this->execute("if [ -e {$target} ]; then cat {$source} > {$target}; else install -m 644 {$source} {$target}; fi", sudo: true, timeout: $timeout, record: $record)->throw();
         } finally {
-            $this->execute('rm -f ' . escapeshellarg($staged), timeout: $timeout);
+            $this->execute('rm -f ' . escapeshellarg($staged), timeout: $timeout, record: $record);
         }
     }
 
@@ -155,7 +158,7 @@ final class SSHConnection
         $this->verifyHostKey();
     }
 
-    private function run(string $command, int $timeout, ?callable $onOutput = null, #[\SensitiveParameter] ?string $input = null): SSHResult
+    private function run(string $command, int $timeout, ?callable $onOutput = null, #[\SensitiveParameter] ?string $input = null, bool $record = true): SSHResult
     {
         $output = $this->guarded(function () use ($command, $timeout, $onOutput, $input): string {
             $transport = $this->connect()->transport;
@@ -165,7 +168,7 @@ final class SSHConnection
                 : $transport->execWithInput($command, $input, $timeout);
         });
 
-        return $this->conclude($command, $output, $timeout);
+        return $this->conclude($command, $output, $timeout, $record);
     }
 
     public function openShell(int $columns, int $rows, string $command): void
@@ -266,16 +269,21 @@ final class SSHConnection
         return 'sudo bash -c ' . escapeshellarg($command);
     }
 
-    private function conclude(string $command, string $output, int $timeout): SSHResult
+    private function conclude(string $command, string $output, int $timeout, bool $record): SSHResult
     {
         if ($this->transport->timedOut()) {
-            $this->record($command, $output, -1);
+            if ($record) {
+                $this->record($command, $output, -1);
+            }
+
             $this->disconnect();
 
             throw new SSHCommandTimedOut(SSHCommandTimedOut::display(app(LogSanitizer::class)->sanitize($command)), $timeout, $output);
         }
 
-        return $this->record($command, $output, $this->transport->exitStatus());
+        $exitCode = $this->transport->exitStatus();
+
+        return $record ? $this->record($command, $output, $exitCode) : new SSHResult($output, $exitCode);
     }
 
     private function record(string $command, string $output, int $exitCode): SSHResult

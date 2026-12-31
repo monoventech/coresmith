@@ -28,7 +28,7 @@ final class IdleAppSleeper implements ShouldQueue
 
     public int $tries = 2;
 
-    public int $timeout = 30;
+    public int $timeout = 120;
 
     public function __construct()
     {

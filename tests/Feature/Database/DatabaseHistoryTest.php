@@ -28,6 +28,7 @@ use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\History\PostgresHistory;
 use App\Services\Panel\ActivityFeed;
 use App\Services\Panel\Formats;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
@@ -40,6 +41,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
 const HISTORY_NOW = '2026-12-16 12:00:00';
@@ -154,6 +156,19 @@ test('turning it on again needs no restart while PostgreSQL still runs with its 
     app()->call([new StartHistory($history), 'handle']);
 
     expect($history->refresh()->state)->toBe(DatabaseHistory::ON)->and(historySaid())->toContain('SELECT pg_reload_conf();');
+});
+
+test("each minute's look and what it ships leave nothing in the audit log", function () {
+    $history = historyOn($this->server);
+    historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:50:00');
+    $at = now()->subSeconds(20)->getTimestamp();
+    $this->ssh->respondTo('curl --fail-early', "@@sent 00000001000000000000000A\n")
+        ->respondToSequence('@@engine', [[historyLook(['00000001000000000000000A' => $at])], [historyLook()]]);
+
+    historyKeep($history);
+
+    expect(historySaid())->toContain('@@engine')->toContain('curl --fail-early')
+        ->and(Activity::query()->where('description', SSHConnection::COMMAND_ACTIVITY)->get()->map(fn(Activity $activity): string => (string) $activity->properties['command'])->all())->toBe([]);
 });
 
 test('each minute ships what is waiting and moves the newest moment on', function () {

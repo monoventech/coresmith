@@ -54,6 +54,23 @@ function rollbackRun(Application $application, FakeSSHTransport $transport, ?str
     }
 }
 
+test('rolling back a sleeping app stops anything a visit started and arms it for the release it went back to', function () {
+    $application = rollbackApp(['power_state' => PowerState::Sleeping]);
+    $transport = rollbackTransport();
+
+    rollbackRun($application, $transport, '20260911-100000');
+    $commands = collect($transport->commands());
+    $swapped = $commands->search(fn(string $command): bool => str_starts_with($command, 'mv -Tf '));
+    $stopped = $commands->search(fn(string $command): bool => $command === "systemctl stop 'coresmith-app-my-app-fpm'");
+    $armed = $commands->keys()->last(fn(int $at): bool => str_starts_with($commands[$at], 'bash -c ') && str_contains($commands[$at], 'coresmith-wake'));
+
+    expect($application->fresh()->current_release)->toBe('20260911-100000')
+        ->and($stopped)->toBeGreaterThan($swapped)
+        ->and($armed)->toBeGreaterThan($stopped)
+        ->and($commands->contains(fn(string $command): bool => str_contains($command, "restart 'coresmith-app-")))->toBeFalse()
+        ->and($application->fresh()->power_state)->toBe(PowerState::Sleeping);
+});
+
 test('a named release that is still on disk becomes the live release', function () {
     $application = rollbackApp();
     $transport = rollbackTransport();

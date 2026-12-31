@@ -7,6 +7,7 @@ use App\Enums\PowerState;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Jobs\RestoreDatabase;
+use App\Jobs\WakeApplication;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
@@ -14,6 +15,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\DatabaseRestoreNotification;
+use App\Services\Database\AppPause;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Exceptions;
@@ -102,6 +104,47 @@ test('a restore backs up first, works from its own copy, stops the ticked apps, 
         ->and($backoffice->fresh()->power_state)->toBe(PowerState::Active)
         ->and(implode("\n", $transport->commands()))->not->toContain($backoffice->name)
         ->and(Activity::query()->where('description', 'database_restored')->first()?->properties['from'] ?? null)->toBe('20261110023000');
+});
+
+test('a sleeping app that uses the database stays asleep through the restore, out of reach of visits, and is armed again after', function () {
+    Notification::fake();
+    $database = restoreDatabaseFixture();
+    $sleeper = restoreDatabaseApp($database, 'sleeper', PowerState::Sleeping);
+    $sleeper->databases()->attach($database->getKey());
+    $bystander = restoreDatabaseApp($database, 'bystander', PowerState::Sleeping);
+
+    $commands = collect(restoreDatabaseRun($database, restoreDatabaseTransport())->commands());
+    $disarmed = $commands->search("rm -f '/var/lib/coresmith-wake/{$sleeper->slug}'");
+    $restored = $commands->search(fn(string $command): bool => str_contains($command, 'DROP DATABASE IF EXISTS `shop`'));
+    $armed = $commands->keys()->last(fn(int $at): bool => str_starts_with($commands[$at], 'bash -c ') && str_contains($commands[$at], "'{$sleeper->slug}'"));
+
+    expect($database->fresh()->restore)->toMatchArray(['state' => 'done', 'error' => null])
+        ->and($disarmed)->not->toBeFalse()
+        ->and($disarmed)->toBeLessThan($restored)
+        ->and($armed)->toBeGreaterThan($restored)
+        ->and($commands->implode("\n"))->not->toContain("wake/{$bystander->slug}")
+        ->and(AppPause::holds($sleeper))->toBeFalse()
+        ->and($sleeper->fresh()->power_state)->toBe(PowerState::Sleeping);
+});
+
+test("Coresmith doesn't wake a sleeping app either while a restore holds it, and can once it lets go", function () {
+    $database = restoreDatabaseFixture();
+    $sleeper = restoreDatabaseApp($database, 'sleeper', PowerState::Sleeping);
+    $sleeper->databases()->attach($database->getKey());
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    $pause = AppPause::of($database->server_id, [], [$database->getKey()]);
+    $pause->stop();
+    app()->call([new WakeApplication($sleeper->fresh()), 'handle']);
+    $whileHeld = collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'enable --now'));
+    $pause->release();
+    app()->call([new WakeApplication($sleeper->fresh()), 'handle']);
+
+    expect($whileHeld)->toBeFalse()
+        ->and(AppPause::holds($sleeper))->toBeFalse()
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'enable --now')))->toBeTrue()
+        ->and($sleeper->fresh()->power_state)->toBe(PowerState::Active);
 });
 
 test('the copy taken first never replaces the backup being restored', function () {

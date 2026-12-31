@@ -124,15 +124,15 @@ final readonly class MysqlHistory extends HistoryEngine
 
     public function look(SSHConnection $connection): HistoryReading
     {
-        return HistoryReading::from($this->run($connection, MysqlHistoryScripts::LOOK, [(string) self::PIECES_AT_ONCE, (string) MysqlHistoryScripts::CUT_BYTES], self::LOOK_SECONDS)->throw()->output);
+        return HistoryReading::from($this->run($connection, MysqlHistoryScripts::LOOK, [(string) self::PIECES_AT_ONCE, (string) MysqlHistoryScripts::CUT_BYTES], self::LOOK_SECONDS, record: false)->throw()->output);
     }
 
     public function ship(SSHConnection $connection, array $addresses): array
     {
-        $file = trim($connection->execute('mktemp', sudo: true)->throw()->output);
-        $connection->uploadContent($this->uploads(MysqlHistoryScripts::WORK . '/send', $addresses, ['fail']), $file);
+        $file = trim($connection->execute('mktemp', sudo: true, record: false)->throw()->output);
+        $connection->uploadContent($this->uploads(MysqlHistoryScripts::WORK . '/send', $addresses, ['fail']), $file, record: false);
 
-        return $this->sent($connection, $addresses, $this->run($connection, MysqlHistoryScripts::SHIP, [$file], self::SHIP_SECONDS)->output);
+        return $this->sent($connection, $addresses, $this->run($connection, MysqlHistoryScripts::SHIP, [$file], self::SHIP_SECONDS, record: false)->output);
     }
 
     public function startOver(SSHConnection $connection, ?string $from = null): void

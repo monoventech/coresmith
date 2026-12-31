@@ -41,6 +41,7 @@ use App\Services\Database\Replica\ReplicaSwitch;
 use App\Services\Database\Replica\ReplicaTurn;
 use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
@@ -283,6 +284,22 @@ test('a copy that cannot work is refused before anything changes', function (str
     'data in other folders' => [str_replace('1073741824 0 replica', '1073741824 1 replica', REPLICA_FACTS), REPLICA_THERE, "PostgreSQL on db-01 keeps some of its data in other folders, and Coresmith can't copy those yet."],
     'PostgreSQL is down' => [REPLICA_THERE, REPLICA_THERE, "PostgreSQL on db-01 didn't answer. Check it's running, then try again."],
 ]);
+
+test("a replica's checks each minute, of the live server and of the copy, leave nothing in the audit log", function () {
+    Queue::fake();
+    [$server, $other] = replicaServers();
+    replicaDatabase($server);
+    $replica = replicaOf($server, $other, ['state' => DatabaseReplica::COPYING, 'copied_at' => null, 'current_until' => null, 'bytes' => 1000]);
+    $live = (new FakeSSHTransport)->respondTo('@@live', "@@live 1 18\n@@copied 420 1000\n");
+    $there = (new FakeSSHTransport)->respondTo('@@copying', "@@copying\n@@down\n");
+    replicaReach(['db-01' => $live, 'db-02' => $there]);
+
+    app()->call([new KeepReplica($replica), 'handle']);
+
+    expect(replicaSaid($live, '@@live'))->toBeTrue()
+        ->and(replicaSaid($there, '@@copying'))->toBeTrue()
+        ->and(Activity::query()->where('description', SSHConnection::COMMAND_ACTIVITY)->get()->map(fn(Activity $activity): string => (string) $activity->properties['command'])->all())->toBe([]);
+});
 
 test('the copy shows how far it is, and then follows', function () {
     Queue::fake();

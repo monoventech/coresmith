@@ -122,7 +122,9 @@ test.describe("a server's processes", () => {
         const toggle = row.getByRole('switch')
 
         await expect(row).toContainText('Sleep when idle')
-        await expect(row).toContainText('Stops the app and its workers after 30 minutes without a visit.')
+        await expect(row).toContainText(
+            'Stops the app and its workers after 30 minutes without a visit. The next visit wakes it and waits while it starts, usually a few seconds.'
+        )
         await expect(toggle).not.toBeChecked()
 
         await toggle.click()
